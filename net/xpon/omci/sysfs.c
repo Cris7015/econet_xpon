@@ -393,7 +393,9 @@ static ssize_t serial_number_store(struct device *dev,
 	return omci_sysfs_string_store(omci_dev_from_dev(dev),
 				       OMCI_CONFIG_SERIAL_NUMBER, buf, count);
 }
-static DEVICE_ATTR_RW(serial_number);
+
+/* The serial number is what the OLT authenticates: not for every user. */
+static DEVICE_ATTR_ADMIN_RW(serial_number);
 
 static ssize_t password_store(struct device *dev,
 			      struct device_attribute *attr,

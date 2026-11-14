@@ -1090,6 +1090,7 @@ static const struct genl_ops omci_genl_ops[] = {
 	},
 	{
 		.cmd = OMCI_CMD_MIB_GET,
+		.flags = GENL_ADMIN_PERM,
 		.policy = omci_policy,
 		.doit = omci_cmd_mib_get,
 	},
@@ -1113,6 +1114,7 @@ static const struct genl_ops omci_genl_ops[] = {
 	},
 	{
 		.cmd = OMCI_CMD_MIB_NEXT,
+		.flags = GENL_ADMIN_PERM,
 		.policy = omci_policy,
 		.doit = omci_cmd_mib_next,
 	},
