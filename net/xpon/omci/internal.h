@@ -83,6 +83,8 @@ struct omci_agent {
 	struct mutex lock;
 	struct xarray mib;
 	struct xarray services;
+	/* MIB walks made so far by the service reconciliation under way */
+	unsigned int reconcile_work;
 	struct omci_agent_config config;
 	u32 upload_index;
 	u16 mib_sync;

@@ -114,6 +114,14 @@ static bool omci_agent_result_can_be_faked(u8 result)
  * are always stored: their number is fixed by the code.
  */
 #define OMCI_MIB_MAX_OBJECTS		4096
+/*
+ * The most walks of the MIB one service reconciliation makes: one for every
+ * UNI-side bridge port and one for every path from it to a GEM port. They
+ * multiply (UNI-side ports by ANI-side ports by priorities), every Create,
+ * Set and Delete of a datapath class starts a reconciliation, and it runs
+ * with the agent lock held. The HGU this was sized on needs 130.
+ */
+#define OMCI_RECONCILE_MAX_WORK		4096
 
 #define OMCI_OMCI_ME_TYPE_TABLE_MASK		BIT(15)
 #define OMCI_OMCI_MESSAGE_TYPE_TABLE_MASK	BIT(14)
@@ -3096,6 +3104,21 @@ omci_agent_vlan_associated(const struct omci_mib_object *object,
 	return false;
 }
 
+static int omci_agent_reconcile_charge_locked(struct omci_device *odev)
+{
+	struct omci_agent *agent = &odev->agent;
+
+	if (++agent->reconcile_work > OMCI_RECONCILE_MAX_WORK) {
+		dev_warn_ratelimited(odev->parent,
+				     "OMCI service graph needs more than %u MIB walks: not applied\n",
+				     OMCI_RECONCILE_MAX_WORK);
+		return -E2BIG;
+	}
+	cond_resched();
+
+	return 0;
+}
+
 static int
 omci_agent_stage_path_locked(struct omci_device *odev,
 			     struct xarray *services,
@@ -3112,6 +3135,10 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 	u16 selector = pcp_valid ? 0x100 | pcp : 0;
 	bool installed = false;
 	int ret;
+
+	ret = omci_agent_reconcile_charge_locked(odev);
+	if (ret)
+		return ret;
 
 	xa_for_each(&agent->mib, index, object) {
 		unsigned int i;
@@ -3180,6 +3207,10 @@ omci_agent_resolve_bridge_locked(struct omci_device *odev,
 
 	if (!omci_agent_uni_enabled(agent, lan_type, uni_entity))
 		return 0;
+
+	ret = omci_agent_reconcile_charge_locked(odev);
+	if (ret)
+		return ret;
 
 	xa_for_each(&agent->mib, index, wan_port) {
 		u16 mapper_entity;
@@ -3250,6 +3281,7 @@ static int omci_agent_reconcile_services_locked(struct omci_device *odev)
 	int ret;
 
 	xa_init(&desired);
+	agent->reconcile_work = 0;
 	xa_for_each(&agent->mib, index, object) {
 		u8 tp_type;
 
