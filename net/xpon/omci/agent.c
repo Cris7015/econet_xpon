@@ -106,6 +106,14 @@ static bool omci_agent_result_can_be_faked(u8 result)
 #define OMCI_DEFAULT_QUEUES_PER_TCONT		1
 #define OMCI_MAX_TCONT_RESOURCES		32
 #define OMCI_MAX_QUEUES_PER_TCONT		8
+/*
+ * The most objects the MIB holds. Each one takes a kmalloc-2k slot and the
+ * OLT may create any instance of every class the agent accepts, so with no
+ * limit a faulty or hostile OLT fills the memory of the router. A
+ * provisioned HGU holds a few hundred. The objects the ONU creates itself
+ * are always stored: their number is fixed by the code.
+ */
+#define OMCI_MIB_MAX_OBJECTS		4096
 
 #define OMCI_OMCI_ME_TYPE_TABLE_MASK		BIT(15)
 #define OMCI_OMCI_MESSAGE_TYPE_TABLE_MASK	BIT(14)
@@ -703,11 +711,31 @@ static void omci_agent_increment_mib_sync_locked(struct omci_agent *agent)
 	omci_agent_set_mib_sync_locked(agent, (u8)(agent->mib_sync + 1));
 }
 
+static bool omci_mib_full_locked(struct omci_agent *agent)
+{
+	struct omci_mib_object *object;
+	unsigned int count = 0;
+	unsigned long index;
+
+	xa_for_each(&agent->mib, index, object)
+		if (++count >= OMCI_MIB_MAX_OBJECTS)
+			return true;
+
+	return false;
+}
+
 static int omci_mib_store_locked(struct omci_agent *agent,
 				 const struct omci_mib_object *source)
 {
 	struct omci_mib_object *object;
 	void *old;
+
+	/* Replacing a stored object does not make the MIB any larger. */
+	if (source->origin != OMCI_MIB_ORIGIN_DEFAULT &&
+	    !xa_load(&agent->mib,
+		     omci_mib_key(source->class_id, source->entity_id)) &&
+	    omci_mib_full_locked(agent))
+		return -ENOSPC;
 
 	object = kmemdup(source, sizeof(*object), GFP_KERNEL);
 	if (!object)
@@ -3291,6 +3319,13 @@ static u8 omci_agent_create_locked(struct omci_device *odev,
 		return OMCI_RESULT_NOT_SUPPORTED;
 	if (omci_mib_lookup(agent, class_id, entity_id))
 		return OMCI_RESULT_INSTANCE_EXISTS;
+	/* Refuse before the hardware is touched; it is not a passing state. */
+	if (omci_mib_full_locked(agent)) {
+		dev_warn_ratelimited(odev->parent,
+				     "OMCI MIB full (%u objects): Create of class %u instance %#x refused\n",
+				     OMCI_MIB_MAX_OBJECTS, class_id, entity_id);
+		return OMCI_RESULT_PROCESSING_ERROR;
+	}
 
 	desc = omci_me_lookup(agent, class_id);
 	object = kzalloc(sizeof(*object), GFP_KERNEL);
