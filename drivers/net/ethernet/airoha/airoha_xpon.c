@@ -206,30 +206,30 @@ static void airoha_xpon_update_netdev_link(struct xpon_priv *priv, bool link)
 
 	if (priv->xpon)
 		xpon_device_report_carrier(priv->xpon, link);
-	airoha_eth_xpon_update_link(priv->gdm_dev, &state);
+	airoha_eth_xpon_update_link(priv->shim, &state);
 }
 
 static int airoha_xpon_set_fe_mode(struct device *dev,
-				   struct net_device *netdev,
+				   struct xpon_shim *shim,
 				   enum airoha_xpon_mode mode)
 {
 	int ret;
 
 	dev_dbg(dev, "configuring %s FE mode on %s\n",
-		airoha_xpon_mode_name(mode), netdev->name);
-	ret = airoha_eth_set_xpon_mode(netdev, mode);
+		airoha_xpon_mode_name(mode), shim->gdm_dev->name);
+	ret = airoha_eth_set_xpon_mode(shim, mode);
 	if (ret)
 		dev_err(dev, "failed to configure %s FE mode on %s: %d\n",
-			airoha_xpon_mode_name(mode), netdev->name, ret);
+			airoha_xpon_mode_name(mode), shim->gdm_dev->name, ret);
 	else
 		dev_dbg(dev, "%s FE mode configured on %s\n",
-			airoha_xpon_mode_name(mode), netdev->name);
+			airoha_xpon_mode_name(mode), shim->gdm_dev->name);
 
 	return ret;
 }
 
 static int airoha_xpon_set_fe_datapath(struct device *dev,
-				       struct net_device *netdev,
+				       struct xpon_shim *shim,
 				       enum airoha_xpon_mode mode,
 				       bool enable)
 {
@@ -237,16 +237,16 @@ static int airoha_xpon_set_fe_datapath(struct device *dev,
 
 	dev_dbg(dev, "%s %s datapath on %s\n",
 		enable ? "enabling" : "disabling",
-		airoha_xpon_mode_name(mode), netdev->name);
-	ret = airoha_eth_set_xpon_datapath(netdev, mode, enable);
+		airoha_xpon_mode_name(mode), shim->gdm_dev->name);
+	ret = airoha_eth_set_xpon_datapath(shim, mode, enable);
 	if (ret)
 		dev_err(dev, "failed to %s %s datapath on %s: %d\n",
 			enable ? "enable" : "disable",
-			airoha_xpon_mode_name(mode), netdev->name, ret);
+			airoha_xpon_mode_name(mode), shim->gdm_dev->name, ret);
 	else
 		dev_dbg(dev, "%s datapath %s on %s\n",
 			airoha_xpon_mode_name(mode),
-			enable ? "enabled" : "disabled", netdev->name);
+			enable ? "enabled" : "disabled", shim->gdm_dev->name);
 
 	return ret;
 }
@@ -542,13 +542,13 @@ static int gpon_set_mpi_stop(struct xpon_priv *priv, bool stop)
 
 static int gpon_set_fe_mode(struct xpon_priv *priv)
 {
-	return airoha_xpon_set_fe_mode(priv->dev, priv->gdm_dev,
+	return airoha_xpon_set_fe_mode(priv->dev, priv->shim,
 				      AIROHA_XPON_MODE_GPON);
 }
 
 static int gpon_set_fe_datapath(struct xpon_priv *priv, bool enable)
 {
-	return airoha_xpon_set_fe_datapath(priv->dev, priv->gdm_dev,
+	return airoha_xpon_set_fe_datapath(priv->dev, priv->shim,
 					  AIROHA_XPON_MODE_GPON, enable);
 }
 
@@ -735,7 +735,7 @@ static int gpon_load_credentials(struct xpon_priv *priv)
 			return dev_err_probe(priv->dev, -EINVAL,
 					     "missing OMCI vendor ID for MAC-derived GPON serial\n");
 
-		mac = priv->gdm_dev->dev_addr;
+		mac = priv->shim->gdm_dev->dev_addr;
 		if (!is_valid_ether_addr(mac))
 			return dev_err_probe(priv->dev, -EINVAL,
 					     "invalid GDM2 MAC for GPON serial derivation\n");
@@ -862,11 +862,11 @@ static int gpon_config_tcont_hw(struct xpon_priv *priv, unsigned int index,
 {
 	int ret;
 
-	if (!priv->gdm_dev)
+	if (!priv->shim)
 		return -ENODEV;
 
 	if (!valid) {
-		ret = airoha_eth_set_xpon_tcont_channel(priv->gdm_dev, index,
+		ret = airoha_eth_set_xpon_tcont_channel(priv->shim, index,
 							false);
 		if (ret)
 			return ret;
@@ -877,7 +877,7 @@ static int gpon_config_tcont_hw(struct xpon_priv *priv, unsigned int index,
 	if (ret)
 		return ret;
 
-	ret = airoha_eth_set_xpon_tcont_channel(priv->gdm_dev, index, true);
+	ret = airoha_eth_set_xpon_tcont_channel(priv->shim, index, true);
 	if (ret)
 		__gpon_set_tcont_hw(priv, index, alloc_id, false);
 
@@ -1756,7 +1756,7 @@ static int gpon_cb_set_omci_gem(void *hw_priv, u16 gem_port_id, bool valid)
 		gpon_read(priv, GPON_OMCI_ID),
 		gpon_read(priv, GPON_GEM_PORT_STS),
 		gpon_read(priv, GPON_TCONT_ID_0_1));
-	airoha_eth_xpon_dump_oam_rx_state(priv->gdm_dev);
+	airoha_eth_xpon_dump_oam_rx_state(priv->shim);
 
 	return 0;
 }
@@ -2053,7 +2053,7 @@ int airoha_gpon_omci_hw_replace_service(void *hw_priv,
 		return ret;
 	cfg.tcont = tcont_index;
 
-	ret = airoha_eth_xpon_add_service(priv->gdm_dev, &cfg);
+	ret = airoha_eth_xpon_add_service(priv->shim, &cfg);
 	if (ret)
 		return ret;
 
@@ -2077,11 +2077,11 @@ int airoha_gpon_omci_hw_delete_service(void *hw_priv, u32 cookie)
 	struct xpon_priv *priv = hw_priv;
 	u16 gem_port_id;
 
-	if (!airoha_eth_xpon_del_service(priv->gdm_dev, cookie,
+	if (!airoha_eth_xpon_del_service(priv->shim, cookie,
 					  &gem_port_id))
 		return -ENOENT;
 
-	if (!airoha_eth_xpon_has_gem_service(priv->gdm_dev, gem_port_id)) {
+	if (!airoha_eth_xpon_has_gem_service(priv->shim, gem_port_id)) {
 		mutex_lock(&priv->link_state_lock);
 		__clear_bit(gem_port_id, priv->service_gems);
 		mutex_unlock(&priv->link_state_lock);
@@ -2623,8 +2623,8 @@ static void gpon_disable(struct xpon_priv *priv)
 		if (ret)
 			dev_warn(priv->dev,
 				 "failed to disable GPON FE datapath: %d\n", ret);
-		airoha_eth_xpon_flush_services(priv->gdm_dev);
-		ret = airoha_eth_set_xpon_mode(priv->gdm_dev,
+		airoha_eth_xpon_flush_services(priv->shim);
+		ret = airoha_eth_set_xpon_mode(priv->shim,
 					       AIROHA_XPON_MODE_GPON);
 		if (ret)
 			dev_warn(priv->dev,
@@ -2639,7 +2639,7 @@ static void gpon_disable(struct xpon_priv *priv)
 		dev_dbg(priv->dev, "GPON MBI/MPI stopped: %#08x\n",
 			gpon_read(priv, GPON_MBI_MPI_STOP));
 
-		airoha_eth_xpon_retire_all(priv->gdm_dev);
+		airoha_eth_xpon_retire_all(priv->shim);
 	}
 
 	if (phy_active)
@@ -3105,7 +3105,7 @@ static void gpon_irq_work_fn(struct work_struct *work)
 					 (u32)GPON_INT_ERROR_MASK);
 
 		if (active & (INT_RX_ERR | INT_FIFO_ERR))
-			airoha_eth_xpon_dump_oam_rx_state(priv->gdm_dev);
+			airoha_eth_xpon_dump_oam_rx_state(priv->shim);
 
 		if (active & INT_TX_LATE_START)
 			dev_warn(priv->dev,
@@ -3442,7 +3442,7 @@ static void epon_retire_work_fn(struct work_struct *work)
 
 	for (idx = 0; idx < EPON_MAX_LLID; idx++)
 		if (test_and_clear_bit(idx, &priv->epon_retire_llids))
-			airoha_eth_xpon_retire_channel(priv->gdm_dev, idx);
+			airoha_eth_xpon_retire_channel(priv->shim, idx);
 }
 
 static void epon_llid_drop(struct xpon_priv *priv, int idx)
@@ -3531,7 +3531,7 @@ static int epon_prepare_hardware(struct xpon_priv *priv)
 	int ret;
 
 	dev_info(priv->dev, "preparing EPON FE and WAN mux\n");
-	ret = airoha_xpon_set_fe_mode(priv->dev, priv->gdm_dev,
+	ret = airoha_xpon_set_fe_mode(priv->dev, priv->shim,
 				      AIROHA_XPON_MODE_EPON);
 	if (ret)
 		return ret;
@@ -3694,7 +3694,7 @@ static irqreturn_t epon_isr(int irq, void *data)
 			priv->llid[idx].value = sts & LLID_STS_VALUE_MASK;
 			priv->llid[idx].state = AIROHA_EPON_LLID_REGISTER_PENDING;
 
-			ether_addr_copy(mac, priv->gdm_dev->dev_addr);
+			ether_addr_copy(mac, priv->shim->gdm_dev->dev_addr);
 			mac_low = ((u32)mac[2] << 24) | ((u32)mac[3] << 16) |
 				  ((u32)mac[4] << 8) | mac[5];
 			mac_low += idx;
@@ -3838,7 +3838,7 @@ static int epon_enable(struct xpon_priv *priv)
 	epon_write(priv, EPON_INT_EN, 0);
 	epon_write(priv, EPON_INT_STATUS, ~0U);
 
-	ret = airoha_xpon_set_fe_datapath(priv->dev, priv->gdm_dev,
+	ret = airoha_xpon_set_fe_datapath(priv->dev, priv->shim,
 					  AIROHA_XPON_MODE_EPON, true);
 	if (ret) {
 		epon_write(priv, EPON_INT_EN, 0);
@@ -3870,7 +3870,7 @@ static int epon_enable(struct xpon_priv *priv)
 
 err_disable_datapath:
 	airoha_xpon_tx_enable(priv, false);
-	airoha_xpon_set_fe_datapath(priv->dev, priv->gdm_dev,
+	airoha_xpon_set_fe_datapath(priv->dev, priv->shim,
 				    AIROHA_XPON_MODE_EPON, false);
 	goto err_stop_phy_only;
 err_stop_phy:
@@ -3909,7 +3909,7 @@ static void epon_disable(struct xpon_priv *priv)
 	epon_write(priv, EPON_GLB_CFG,
 		   epon_read(priv, EPON_GLB_CFG) |
 		   GLB_CFG_TXMBI_STOP | GLB_CFG_RXMBI_STOP);
-	ret = airoha_xpon_set_fe_datapath(priv->dev, priv->gdm_dev,
+	ret = airoha_xpon_set_fe_datapath(priv->dev, priv->shim,
 					  AIROHA_XPON_MODE_EPON, false);
 	if (ret)
 		dev_warn(priv->dev, "failed to disable EPON datapath: %d\n", ret);
@@ -3921,7 +3921,7 @@ static void epon_disable(struct xpon_priv *priv)
 	 */
 	cancel_work_sync(&priv->epon_retire_work);
 	priv->epon_retire_llids = 0;
-	airoha_eth_xpon_retire_all(priv->gdm_dev);
+	airoha_eth_xpon_retire_all(priv->shim);
 
 	airoha_xpon_phy_stop(priv->dev, priv->phy,
 			      AIROHA_XPON_MODE_EPON,
@@ -4282,7 +4282,7 @@ static int airoha_xpon_register_gpon_omci(struct xpon_priv *priv)
 	priv->omci_handler.priv = &priv->omci;
 
 	dev_info(priv->dev, "EN7528 test: registering xPON OAM handler\n");
-	ret = airoha_eth_register_xpon_oam(priv->gdm_dev,
+	ret = airoha_eth_register_xpon_oam(priv->shim,
 					   &priv->omci_handler);
 	dev_info(priv->dev, "EN7528 test: register xPON OAM returned %d\n",
 		 ret);
@@ -4290,7 +4290,7 @@ static int airoha_xpon_register_gpon_omci(struct xpon_priv *priv)
 		return ret;
 
 	dev_info(priv->dev, "EN7528 test: registering OMCI device\n");
-	ret = airoha_gpon_omci_register(&priv->omci, priv->xpon, priv->gdm_dev,
+	ret = airoha_gpon_omci_register(&priv->omci, priv->xpon, priv->shim,
 					priv, &priv->identity);
 	dev_info(priv->dev, "EN7528 test: OMCI register returned %d\n", ret);
 	if (ret)
@@ -4312,7 +4312,7 @@ static int airoha_xpon_register_gpon_omci(struct xpon_priv *priv)
 err_unregister_omci:
 	airoha_gpon_omci_stop(&priv->omci);
 err_unregister_oam:
-	airoha_eth_unregister_xpon_oam(priv->gdm_dev, &priv->omci_handler);
+	airoha_eth_unregister_xpon_oam(priv->shim, &priv->omci_handler);
 	airoha_gpon_omci_unregister(&priv->omci);
 	return ret;
 }
@@ -4321,7 +4321,7 @@ static void airoha_xpon_unregister_gpon_omci(struct xpon_priv *priv)
 {
 	/* Drain the transport before detaching its RX handler. */
 	airoha_gpon_omci_stop(&priv->omci);
-	airoha_eth_unregister_xpon_oam(priv->gdm_dev, &priv->omci_handler);
+	airoha_eth_unregister_xpon_oam(priv->shim, &priv->omci_handler);
 	airoha_gpon_omci_unregister(&priv->omci);
 }
 
@@ -4333,6 +4333,7 @@ static int airoha_xpon_probe(struct platform_device *pdev)
 	const struct sfp_upstream_ops *sfp_ops;
 	struct device_node *eth_node;
 	struct xpon_device_desc xpon_desc = {};
+	struct net_device *eth_dev;
 	struct xpon_priv *priv;
 	struct resource *res;
 	int ret;
@@ -4380,22 +4381,26 @@ static int airoha_xpon_probe(struct platform_device *pdev)
 
 	eth_node = of_parse_phandle(dev->of_node, "ethernet", 0);
 	if (eth_node) {
-		priv->gdm_dev = of_find_net_device_by_node(eth_node);
+		eth_dev = of_find_net_device_by_node(eth_node);
 		dev_info(dev, "%s datapath phandle: %pOF\n",
 			 airoha_xpon_mode_name(priv->mode), eth_node);
 		of_node_put(eth_node);
 	} else {
-		priv->gdm_dev = airoha_eth_get_xpon_netdev();
-		dev_info(dev, "%s datapath discovered automatically\n",
-			 airoha_xpon_mode_name(priv->mode));
-	}
-	if (!priv->gdm_dev) {
 		ret = dev_err_probe(dev, -EPROBE_DEFER,
 				    "GDM2 netdev is not registered yet\n");
 		goto err_put_gdm;
 	}
+
+	priv->shim = xpon_shim_create(eth_dev);
+	if (ret) {
+		ret = dev_err_probe(dev, PTR_ERR(priv->shim),
+				    "Failed to create xPON shim\n");
+		priv->shim = NULL;
+		goto err_put_gdm;
+	}
+
 	dev_info(dev, "resolved xPON datapath to %s\n",
-		 priv->gdm_dev->name);
+		 priv->shim->gdm_dev->name);
 
 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "mac");
 	if (!res)
@@ -4474,7 +4479,7 @@ static int airoha_xpon_probe(struct platform_device *pdev)
 		goto err_cleanup_mode;
 	}
 
-	xpon_desc.netdev = priv->gdm_dev;
+	xpon_desc.netdev = priv->shim->gdm_dev;
 	xpon_desc.optical = priv->frontend ?
 		optical_frontend_get_device(priv->frontend) : NULL;
 	xpon_desc.modes = XPON_MODE_CAP(XPON_MODE_GPON) |
@@ -4511,8 +4516,8 @@ static int airoha_xpon_probe(struct platform_device *pdev)
 
 	link_ops = airoha_xpon_get_link_ops(priv);
 	dev_info(dev, "EN7528 test: registering Ethernet xPON provider on %s\n",
-		 priv->gdm_dev->name);
-	ret = airoha_eth_register_xpon(priv->gdm_dev, priv->mode, link_ops,
+		 priv->shim->gdm_dev->name);
+	ret = airoha_eth_register_xpon(priv->shim, priv->mode, link_ops,
 				       priv);
 	dev_info(dev, "EN7528 test: Ethernet xPON registration returned %d\n",
 		 ret);
@@ -4539,16 +4544,16 @@ static int airoha_xpon_probe(struct platform_device *pdev)
 	if (airoha_xpon_is_gpon(priv))
 		dev_info(dev,
 			 "GPON probe complete: datapath=%s omci-genl=%u irq=%d dying-gasp-irq=%d mac-reset=%u default_state=%s\n",
-			 priv->gdm_dev->name, omci_device_id(priv->omci.odev),
+			 priv->shim->gdm_dev->name, omci_device_id(priv->omci.odev),
 			 priv->irq, priv->dying_gasp_irq, !!priv->mac_reset,
 			 gpon_state_name(ploam_get_state(priv->ploam)));
 	else
 		dev_info(dev, "EPON probe complete: datapath=%s irq=%d\n",
-			 priv->gdm_dev->name, priv->irq);
+			 priv->shim->gdm_dev->name, priv->irq);
 	return 0;
 
 err_unregister_xpon:
-	airoha_eth_unregister_xpon(priv->gdm_dev, link_ops, priv);
+	airoha_eth_unregister_xpon(priv->shim, link_ops, priv);
 err_del_upstream:
 	if (priv->sfp_bus)
 		sfp_bus_del_upstream(priv->sfp_bus);
@@ -4564,9 +4569,9 @@ err_cleanup_mode:
 	else
 		airoha_xpon_cleanup_epon(priv);
 err_put_gdm:
-	if (priv->gdm_dev) {
-		dev_put(priv->gdm_dev);
-		priv->gdm_dev = NULL;
+	if (priv->shim) {
+		xpon_shim_destroy(priv->shim);
+		priv->shim = NULL;
 	}
 	return dev_err_probe(dev, ret,
 			     "error on register xPON MAC");
@@ -4592,7 +4597,7 @@ static void airoha_xpon_remove(struct platform_device *pdev)
 		airoha_xpon_unregister_gpon_omci(priv);
 
 	link_ops = airoha_xpon_get_link_ops(priv);
-	airoha_eth_unregister_xpon(priv->gdm_dev, link_ops, priv);
+	airoha_eth_unregister_xpon(priv->shim, link_ops, priv);
 
 	if (!airoha_xpon_is_gpon(priv) && priv->sfp_bus &&
 	    READ_ONCE(priv->optical_active))
@@ -4622,8 +4627,8 @@ static void airoha_xpon_remove(struct platform_device *pdev)
 		airoha_xpon_cleanup_gpon(priv);
 	else
 		airoha_xpon_cleanup_epon(priv);
-	dev_put(priv->gdm_dev);
-	priv->gdm_dev = NULL;
+	xpon_shim_destroy(priv->shim);
+	priv->shim = NULL;
 }
 
 

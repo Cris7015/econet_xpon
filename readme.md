@@ -7,5 +7,7 @@ than as a set of kernel patches. It is also de-coupled from the ethernet driver
 via a simple RX + TX hook interface.
 
 ## Current status
-* Intermediate commit, exact copy of files from 03f3dd1ba80109aabcfcc9eec3e95192be64c2f0.
-* Builds and fails with modpost errors from missing symbols.
+* Working GPON demonstrated, but eth1 must be enabled before connection completes
+
+## Tested GPON OLTs
+* [Ainopol ZH-VOLT32](https://fr.aliexpress.com/item/1005010368639465.html) SFP OLT (Ethertype `0x88B6` / Magic `0xb958d63a`)

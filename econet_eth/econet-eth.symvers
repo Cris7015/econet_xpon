@@ -1,0 +1,3 @@
+0x00000000	en75_qdma_xmit	econet-eth	EXPORT_SYMBOL_GPL	
+0x00000000	en75_qdma_set_hook	econet-eth	EXPORT_SYMBOL_GPL	
+0x00000000	en75_gdm_qdma	econet-eth	EXPORT_SYMBOL_GPL	

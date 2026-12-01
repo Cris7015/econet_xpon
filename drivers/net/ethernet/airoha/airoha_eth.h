@@ -25,6 +25,8 @@
 #include <linux/soc/airoha/airoha_offload.h>
 #include <net/dsa.h>
 
+#include "xpon_shim.h"
+
 /* Common Ethernet/GDM/QDMA definitions. */
 struct device;
 struct device_node;
@@ -338,12 +340,6 @@ enum airoha_gdm_index {
 	AIROHA_GDM2_IDX = 2,
 	AIROHA_GDM3_IDX = 3,
 	AIROHA_GDM4_IDX = 4,
-};
-
-enum airoha_xpon_mode {
-	AIROHA_XPON_MODE_GPON,
-	AIROHA_XPON_MODE_EPON,
-	AIROHA_XPON_MODE_XGSPON,
 };
 
 enum {
@@ -947,58 +943,6 @@ enum airoha_priv_flags {
 #define AIROHA_XPON_OAM_RX_F_MIC_VALID	BIT(1)
 #define AIROHA_XPON_OAM_RX_F_CRC_ERROR	BIT(2)
 
-struct airoha_xpon_oam_handler {
-	bool (*rx)(void *priv, struct sk_buff *skb, u8 channel,
-		   u16 gem_port_id, u32 flags);
-	void *priv;
-};
-
-/**
- * struct airoha_xpon_link_ops - xPON netdev lifecycle notifications
- * @start: notify the provider that the data netdev has been opened
- * @stop: notify the provider that the data netdev is being closed
- *
- * These callbacks control netdev-facing state only. Protocol control planes
- * such as OMCI acquire the shared GDM2/QDMA transport separately.
- */
-struct airoha_xpon_link_ops {
-	int (*start)(void *priv);
-	void (*stop)(void *priv);
-	/* EcoNet routes the GPON/EPON MAC interrupt through
-	 * QDMA1 instead of exposing a dedicated platform IRQ.  Providers that
-	 * need that path publish the hard-IRQ callback here.
-	 */
-	void (*mac_irq)(void *priv);
-};
-
-/**
- * struct airoha_xpon_link_state - xPON link state exposed by GDM2
- * @mode: active xPON protocol
- * @valid: true after the provider has published its first state
- * @link: true when the protocol is operational
- * @speed: ethtool-compatible nominal downstream speed
- * @duplex: ethtool duplex mode
- * @autoneg: ethtool autonegotiation mode
- * @port: ethtool port type
- * @rx_line_rate_bps: exact downstream line rate in bits per second
- * @tx_line_rate_bps: exact upstream line rate in bits per second
- *
- * GPON has asymmetric line rates, while ethtool exposes a single speed.
- * Keep the exact rates in the provider snapshot and use @speed for the
- * conventional netdev representation.
- */
-struct airoha_xpon_link_state {
-	enum airoha_xpon_mode mode;
-	bool valid;
-	bool link;
-	u32 speed;
-	u8 duplex;
-	u8 autoneg;
-	u8 port;
-	u64 rx_line_rate_bps;
-	u64 tx_line_rate_bps;
-};
-
 /**
  * struct airoha_xdsl_link_ops - xDSL netdev lifecycle notifications
  * @start: start the PTM frontend when the data netdev is opened
@@ -1029,26 +973,6 @@ struct airoha_xdsl_link_state {
 	u8 port;
 	u64 rx_line_rate_bps;
 	u64 tx_line_rate_bps;
-};
-
-struct airoha_xpon_service_cfg {
-	u32 cookie;
-	u16 gem_port_id;
-	u16 vlan_id;
-	u8 tcont;
-	u8 queue;
-	u8 pcp;
-	bool vlan_valid;
-	bool pcp_valid;
-	bool default_service;
-	bool valid;
-};
-
-struct airoha_xpon_tx_info {
-	u16 gem_port_id;
-	u8 tcont;
-	u8 queue;
-	bool oam;
 };
 
 struct airoha_gdm_dev {
@@ -1425,38 +1349,6 @@ extern const struct airoha_eth_soc_data airoha_en7523_soc_data;
 extern const struct airoha_eth_soc_data airoha_en7581_soc_data;
 extern const struct airoha_eth_soc_data airoha_an7583_soc_data;
 
-struct net_device *airoha_eth_get_xpon_netdev(void);
-int airoha_eth_register_xpon(struct net_device *netdev,
-			     enum airoha_xpon_mode mode,
-			     const struct airoha_xpon_link_ops *ops,
-			     void *priv);
-void airoha_eth_unregister_xpon(struct net_device *netdev,
-				const struct airoha_xpon_link_ops *ops,
-				void *priv);
-void airoha_eth_xpon_update_link(struct net_device *netdev,
-				 const struct airoha_xpon_link_state *state);
-int airoha_eth_xpon_control_start(struct net_device *netdev);
-void airoha_eth_xpon_control_stop(struct net_device *netdev);
-void airoha_eth_xpon_dump_oam_rx_state(struct net_device *netdev);
-int airoha_eth_register_xpon_oam(struct net_device *netdev,
-				 struct airoha_xpon_oam_handler *handler);
-void airoha_eth_unregister_xpon_oam(struct net_device *netdev,
-				    struct airoha_xpon_oam_handler *handler);
-int airoha_eth_xmit_xpon_oam(struct net_device *netdev, struct sk_buff *skb,
-			     u8 channel, u16 gem_port_id);
-int airoha_eth_xpon_add_service(struct net_device *netdev,
-				const struct airoha_xpon_service_cfg *cfg);
-int airoha_eth_xpon_get_tx_info(struct net_device *netdev, bool vlan_valid,
-				u16 vlan_id, bool pcp_valid, u8 pcp,
-				struct airoha_xpon_tx_info *info);
-bool airoha_eth_xpon_del_service(struct net_device *netdev, u32 cookie,
-				  u16 *gem_port_id);
-bool airoha_eth_xpon_has_gem_service(struct net_device *netdev,
-				     u16 gem_port_id);
-void airoha_eth_xpon_flush_services(struct net_device *netdev);
-void airoha_eth_xpon_retire_all(struct net_device *netdev);
-int airoha_eth_xpon_retire_channel(struct net_device *netdev,
-				   unsigned int channel);
 int airoha_eth_register_xdsl(struct net_device *netdev,
 			     const struct airoha_xdsl_link_ops *ops,
 			     void *priv);
@@ -1465,15 +1357,6 @@ void airoha_eth_unregister_xdsl(struct net_device *netdev,
 				void *priv);
 void airoha_eth_xdsl_update_link(struct net_device *netdev,
 				 const struct airoha_xdsl_link_state *state);
-int airoha_eth_set_xpon_mode(struct net_device *netdev,
-			      enum airoha_xpon_mode mode);
-int airoha_eth_set_xpon_datapath(struct net_device *netdev,
-				  enum airoha_xpon_mode mode, bool enable);
-int airoha_eth_set_xpon_tcont_channel(struct net_device *netdev,
-				      unsigned int channel, bool enable);
-int airoha_get_fe_port(struct airoha_gdm_dev *dev);
-bool airoha_is_valid_gdm_dev(struct airoha_eth *eth,
-			     struct airoha_gdm_dev *dev);
 
 extern struct mutex flow_offload_mutex;
 

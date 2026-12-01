@@ -4,6 +4,8 @@
 
 #include <linux/types.h>
 
+#include "xpon_shim.h"
+
 struct device;
 struct net_device;
 struct omci_device;
@@ -17,13 +19,13 @@ struct xpon_device;
 
 struct airoha_gpon_omci {
 	struct omci_device *odev;
-	struct net_device *gdm_dev;
+	struct xpon_shim *shim;
 	void *hw_priv;
 };
 
 int airoha_gpon_omci_register(struct airoha_gpon_omci *omci,
 			      struct xpon_device *xpon,
-			      struct net_device *gdm_dev,
+			      struct xpon_shim *shim,
 			      void *hw_priv,
 			      const struct omci_identity *identity);
 int airoha_gpon_omci_start(struct airoha_gpon_omci *omci);

@@ -1,10 +1,13 @@
-ccflags-y += -I$(src)/include
+ccflags-y += -I$(src)/include -I$(src)/econet_eth
+
+KBUILD_EXTRA_SYMBOLS += $(src)/econet_eth/econet-eth.symvers
 
 obj-m += econet-xpon.o xpon-omci.o xpon.o
 
 econet-xpon-y := drivers/net/ethernet/airoha/airoha_xpon.o \
 	drivers/net/ethernet/airoha/airoha_ploam.o \
-	drivers/net/ethernet/airoha/airoha_gpon_omci.o
+	drivers/net/ethernet/airoha/airoha_gpon_omci.o \
+	drivers/net/ethernet/airoha/xpon_shim.o
 
 xpon-omci-y := net/xpon/omci/core.o \
 	net/xpon/omci/me.o \

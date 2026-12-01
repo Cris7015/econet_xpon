@@ -17,13 +17,13 @@ static int airoha_gpon_omci_start_transport(struct omci_device *odev)
 	struct airoha_gpon_omci *omci = omci_device_priv(odev);
 	int ret;
 
-	ret = airoha_eth_xpon_control_start(omci->gdm_dev);
+	ret = airoha_eth_xpon_control_start(omci->shim);
 	if (ret)
 		return ret;
 
 	ret = airoha_gpon_omci_hw_start(omci->hw_priv);
 	if (ret)
-		airoha_eth_xpon_control_stop(omci->gdm_dev);
+		airoha_eth_xpon_control_stop(omci->shim);
 
 	return ret;
 }
@@ -33,7 +33,7 @@ static void airoha_gpon_omci_stop_transport(struct omci_device *odev)
 	struct airoha_gpon_omci *omci = omci_device_priv(odev);
 
 	airoha_gpon_omci_hw_stop(omci->hw_priv);
-	airoha_eth_xpon_control_stop(omci->gdm_dev);
+	airoha_eth_xpon_control_stop(omci->shim);
 }
 
 static int airoha_gpon_omci_xmit(struct omci_device *odev,
@@ -41,7 +41,7 @@ static int airoha_gpon_omci_xmit(struct omci_device *odev,
 {
 	struct airoha_gpon_omci *omci = omci_device_priv(odev);
 
-	return airoha_eth_xmit_xpon_oam(omci->gdm_dev, skb, 0, gem_port_id);
+	return airoha_eth_xmit_xpon_oam(omci->shim, skb, 0, gem_port_id);
 }
 
 static int
@@ -155,13 +155,13 @@ static const struct omci_device_ops airoha_gpon_omci_ops = {
 
 int airoha_gpon_omci_register(struct airoha_gpon_omci *omci,
 			      struct xpon_device *xpon,
-			      struct net_device *gdm_dev,
+			      struct xpon_shim *shim,
 			      void *hw_priv,
 			      const struct omci_identity *identity)
 {
 	int ret;
 
-	omci->gdm_dev = gdm_dev;
+	omci->shim = shim;
 	omci->hw_priv = hw_priv;
 	omci->odev = omci_device_register(xpon,
 					  OMCI_CAP_HW_MIC | OMCI_CAP_TELEMETRY,
@@ -194,7 +194,7 @@ void airoha_gpon_omci_unregister(struct airoha_gpon_omci *omci)
 {
 	omci_device_unregister(omci->odev);
 	omci->odev = NULL;
-	omci->gdm_dev = NULL;
+	omci->shim = NULL;
 	omci->hw_priv = NULL;
 }
 

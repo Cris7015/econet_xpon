@@ -382,7 +382,7 @@ struct xpon_priv {
 	enum airoha_xpon_mode	mode;
 	bool			phy_initialized;
 	bool			phy_powered;
-	struct net_device	*gdm_dev;
+	struct xpon_shim	*shim;
 	bool			started;
 	bool			optical_active;
 	bool			mac_enabled;
