@@ -426,6 +426,45 @@ void airoha_eth_unregister_xpon(struct xpon_shim *shim,
 	spin_unlock_irqrestore(&port->xpon_state_lock, flags);
 }
 
+static void airoha_eth_xpon_update_carrier_locked(
+	struct xpon_shim_pvt *port)
+{
+	struct net_device *dev = port->pub.gdm_dev;
+	unsigned long flags;
+	bool has_service = false;
+	bool carrier;
+
+	/*
+	 * GPON is not usable until at least one service has
+	 * been provisioned.
+	 */
+	if (port->xpon_mode == AIROHA_XPON_MODE_GPON) {
+		spin_lock_irqsave(&port->xpon_service_lock, flags);
+
+		has_service = false;
+		for (int i = 0; i < AIROHA_XPON_MAX_SERVICES; i++) {
+			if (port->xpon_services[i].valid) {
+				has_service = true;
+				break;
+			}
+		}
+
+		spin_unlock_irqrestore(&port->xpon_service_lock, flags);
+	} else {
+		has_service = true;
+	}
+
+	carrier = port->xpon_link.valid &&
+		  port->xpon_link.link &&
+		  has_service &&
+		  netif_running(dev);
+
+	if (carrier)
+		netif_carrier_on(dev);
+	else
+		netif_carrier_off(dev);
+}
+
 void airoha_eth_xpon_update_link(struct xpon_shim *shim,
 				 const struct airoha_xpon_link_state *state)
 {
@@ -442,12 +481,8 @@ void airoha_eth_xpon_update_link(struct xpon_shim *shim,
 	new_state.valid = true;
 	spin_lock_irqsave(&port->xpon_state_lock, flags);
 	port->xpon_link = new_state;
+	airoha_eth_xpon_update_carrier_locked(port);
 	spin_unlock_irqrestore(&port->xpon_state_lock, flags);
-
-	if (new_state.link && netif_running(shim->gdm_dev))
-		netif_carrier_on(shim->gdm_dev);
-	else
-		netif_carrier_off(shim->gdm_dev);
 }
 
 int airoha_eth_xpon_control_start(struct xpon_shim *shim)
