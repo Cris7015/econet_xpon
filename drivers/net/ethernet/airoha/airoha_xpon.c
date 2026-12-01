@@ -104,7 +104,7 @@ static int airoha_xpon_tx_rearm(struct device *dev,
 	if (ret)
 		dev_err(dev, "failed to rearm optical transmitter: %d\n", ret);
 	else
-		dev_info(dev, "optical transmitter safety circuit rearmed\n");
+		dev_dbg(dev, "optical transmitter safety circuit rearmed\n");
 
 	return ret;
 }
@@ -274,8 +274,8 @@ static int airoha_xpon_phy_start(struct device *dev, struct phy *phy,
 		  AIROHA_XPON_PHY_SUBMODE_GPON :
 		  AIROHA_XPON_PHY_SUBMODE_EPON;
 
-	dev_info(dev, "initializing %s digital xPON PHY\n",
-		 airoha_xpon_mode_name(mode));
+	dev_dbg(dev, "initializing %s digital xPON PHY\n",
+		airoha_xpon_mode_name(mode));
 	ret = phy_init(phy);
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to initialize xPON PHY\n");
@@ -300,8 +300,8 @@ static int airoha_xpon_phy_start(struct device *dev, struct phy *phy,
 	 * Optical synchronization is asynchronous.  The generic PHY remains
 	 * powered while LOS is asserted and reports/retries PHY_READY itself.
 	 */
-	dev_info(dev, "%s digital xPON PHY started\n",
-		 airoha_xpon_mode_name(mode));
+	dev_dbg(dev, "%s digital xPON PHY started\n",
+		airoha_xpon_mode_name(mode));
 	return 0;
 
 err_exit:
@@ -2203,9 +2203,9 @@ static void gpon_cb_state_changed(void *hw_priv, enum gpon_state state)
 	/* Keep the hardware activation state in sync with the PLOAM FSM. */
 	gpon_write(priv, GPON_ACTIVATION_ST, state & 0x7);
 	gpon_bip_set_active(priv, state == GPON_O5_OPERATION);
-	dev_info(priv->dev, "GPON state -> %s (%u), activation_reg=%#08x\n",
-		 gpon_state_name(state), state,
-		 gpon_read(priv, GPON_ACTIVATION_ST));
+	dev_dbg(priv->dev, "GPON state -> %s (%u), activation_reg=%#08x\n",
+		gpon_state_name(state), state,
+		gpon_read(priv, GPON_ACTIVATION_ST));
 	airoha_gpon_omci_set_state(&priv->omci, state);
 	if (priv->xpon) {
 		enum xpon_registration_state registration;
@@ -2383,8 +2383,8 @@ static int gpon_enable0(struct xpon_priv *priv)
 	if (!READ_ONCE(priv->started) || !READ_ONCE(priv->optical_active))
 		return -ENETDOWN;
 
-	dev_info(priv->dev, "starting GPON MAC from state %s\n",
-		 gpon_state_name(ploam_get_state(priv->ploam)));
+	dev_dbg(priv->dev, "starting GPON MAC from state %s\n",
+		gpon_state_name(ploam_get_state(priv->ploam)));
 
 	/*
 	 * EN7523 starts each GPON session from a MAC reset.  The EN7521 SDK
@@ -2419,9 +2419,9 @@ static int gpon_enable0(struct xpon_priv *priv)
 		dev_warn(priv->dev,
 			 "failed to read WAN_CONF before PHY start: %d\n", ret);
 	else
-		dev_info(priv->dev,
-			 "WAN_CONF after GPON select, before PHY start: %#010x\n",
-			 wan_conf);
+		dev_dbg(priv->dev,
+			"WAN_CONF after GPON select, before PHY start: %#010x\n",
+			wan_conf);
 
 	ret = airoha_xpon_phy_start(priv->dev, priv->phy,
 				    AIROHA_XPON_MODE_GPON,
@@ -4097,7 +4097,7 @@ static void airoha_xpon_gdm_state_work_fn(struct work_struct *work)
 		return;
 
 	if (up) {
-		dev_info(priv->dev, "GDM2 up: starting xPON\n");
+		dev_dbg(priv->dev, "GDM2 up: starting xPON\n");
 		if (airoha_xpon_is_gpon(priv))
 			ret = gpon_enable0(priv);
 		else
@@ -4108,7 +4108,7 @@ static void airoha_xpon_gdm_state_work_fn(struct work_struct *work)
 				"failed to resume xPON after GDM2 up: %d\n",
 				ret);
 	} else {
-		dev_info(priv->dev, "GDM2 down: suspending xPON\n");
+		dev_dbg(priv->dev, "GDM2 down: suspending xPON\n");
 		if (airoha_xpon_is_gpon(priv))
 			gpon_disable0(priv);
 		else
@@ -4210,9 +4210,9 @@ static int airoha_xpon_request_mac_irq(struct platform_device *pdev,
 
 	if (priv->match_data->mac_irq_via_eth) {
 		priv->irq = -1;
-		dev_info(dev,
-			 "%s MAC interrupt is routed through the Ethernet QDMA_WAN aggregator\n",
-			 airoha_xpon_mode_name(priv->mode));
+		dev_dbg(dev,
+			"%s MAC interrupt is routed through the Ethernet QDMA_WAN aggregator\n",
+			airoha_xpon_mode_name(priv->mode));
 		return 0;
 	}
 
@@ -4257,8 +4257,8 @@ airoha_xpon_request_dying_gasp_irq(struct platform_device *pdev,
 		return dev_err_probe(dev, ret,
 				     "failed to request dying-gasp IRQ\n");
 
-	dev_info(dev, "dedicated dying-gasp IRQ %d requested\n",
-		 priv->dying_gasp_irq);
+	dev_dbg(dev, "dedicated dying-gasp IRQ %d requested\n",
+		priv->dying_gasp_irq);
 	return 0;
 }
 
@@ -4384,31 +4384,34 @@ static int airoha_xpon_register_gpon_omci(struct xpon_priv *priv)
 	priv->omci_handler.rx = airoha_gpon_omci_receive;
 	priv->omci_handler.priv = &priv->omci;
 
-	dev_info(priv->dev, "EN7528 test: registering xPON OAM handler\n");
+	dev_dbg(priv->dev, "EN7528 test: registering xPON OAM handler\n");
 	ret = airoha_eth_register_xpon_oam(priv->shim,
 					   &priv->omci_handler);
-	dev_info(priv->dev, "EN7528 test: register xPON OAM returned %d\n",
-		 ret);
-	if (ret)
+	if (ret) {
+		dev_err(priv->dev, "Register xPON OAM returned %d\n",
+			ret);
 		return ret;
+	}
 
-	dev_info(priv->dev, "EN7528 test: registering OMCI device\n");
+	dev_dbg(priv->dev, "EN7528 test: registering OMCI device\n");
 	ret = airoha_gpon_omci_register(&priv->omci, priv->xpon, priv->shim,
 					priv, &priv->identity);
-	dev_info(priv->dev, "EN7528 test: OMCI register returned %d\n", ret);
-	if (ret)
+	if (ret) {
+		dev_err(priv->dev, "OMCI register returned %d\n", ret);
 		goto err_unregister_oam;
+	}
 
 	/*
 	 * The OMCI device is zero-initialized. Publish O1 before the first
 	 * PLOAM state callback so userspace never observes an invalid O0.
 	 */
 	airoha_gpon_omci_set_state(&priv->omci, GPON_O1_INITIAL);
-	dev_info(priv->dev, "EN7528 test: starting OMCI transport\n");
+	dev_dbg(priv->dev, "EN7528 test: starting OMCI transport\n");
 	ret = airoha_gpon_omci_start(&priv->omci);
-	dev_info(priv->dev, "EN7528 test: OMCI start returned %d\n", ret);
-	if (ret)
+	if (ret) {
+		dev_err(priv->dev, "OMCI start returned %d\n", ret);
 		goto err_unregister_omci;
+	}
 
 	return 0;
 
@@ -4456,8 +4459,8 @@ static int airoha_xpon_probe(struct platform_device *pdev)
 
 	mutex_init(&priv->lifecycle_lock);
 
-	dev_info(dev, "xPON initial mode: %s\n",
-		 airoha_xpon_mode_name(priv->mode));
+	dev_dbg(dev, "xPON initial mode: %s\n",
+		airoha_xpon_mode_name(priv->mode));
 
 	priv->scu = syscon_regmap_lookup_by_phandle(dev->of_node,
 					    "airoha,scu");
@@ -4487,8 +4490,8 @@ static int airoha_xpon_probe(struct platform_device *pdev)
 	eth_node = of_parse_phandle(dev->of_node, "ethernet", 0);
 	if (eth_node) {
 		eth_dev = of_find_net_device_by_node(eth_node);
-		dev_info(dev, "%s datapath phandle: %pOF\n",
-			 airoha_xpon_mode_name(priv->mode), eth_node);
+		dev_dbg(dev, "%s datapath phandle: %pOF\n",
+			airoha_xpon_mode_name(priv->mode), eth_node);
 		of_node_put(eth_node);
 	} else {
 		ret = dev_err_probe(dev, -EPROBE_DEFER,
@@ -4504,8 +4507,8 @@ static int airoha_xpon_probe(struct platform_device *pdev)
 		goto err_put_gdm;
 	}
 
-	dev_info(dev, "resolved xPON datapath to %s\n",
-		 priv->shim->gdm_dev->name);
+	dev_dbg(dev, "resolved xPON datapath to %s\n",
+		priv->shim->gdm_dev->name);
 
 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "mac");
 	if (!res)
@@ -4620,14 +4623,15 @@ static int airoha_xpon_probe(struct platform_device *pdev)
 	}
 
 	link_ops = airoha_xpon_get_link_ops(priv);
-	dev_info(dev, "EN7528 test: registering Ethernet xPON provider on %s\n",
-		 priv->shim->gdm_dev->name);
+	dev_dbg(dev, "EN7528 test: registering Ethernet xPON provider on %s\n",
+		priv->shim->gdm_dev->name);
 	ret = airoha_eth_register_xpon(priv->shim, priv->mode, link_ops,
 				       priv);
-	dev_info(dev, "EN7528 test: Ethernet xPON registration returned %d\n",
-		 ret);
-	if (ret)
+	if (ret) {
+		dev_err(dev, "Ethernet xPON registration returned %d\n",
+			ret);
 		goto err_del_upstream;
+	}
 
 	airoha_xpon_update_netdev_link(priv, false);
 

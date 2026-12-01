@@ -518,13 +518,13 @@ void airoha_eth_xpon_dump_oam_rx_state(struct xpon_shim *shim)
 {
 	struct xpon_shim_pvt *port = xpon_shim_pvt(shim);
 
-	netdev_info(shim->gdm_dev,
-		    "xPON OAM RX: packets=%lld bytes=%lld delivered=%lld dropped=%lld no-handler=%lld\n",// txchn=%#010x rxchn=%#010x hwf=%#010x\n",
-		    (long long)atomic64_read(&port->xpon_oam_rx_packets),
-		    (long long)atomic64_read(&port->xpon_oam_rx_bytes),
-		    (long long)atomic64_read(&port->xpon_oam_rx_delivered),
-		    (long long)atomic64_read(&port->xpon_oam_rx_dropped),
-		    (long long)atomic64_read(&port->xpon_oam_rx_no_handler));
+	netdev_dbg(shim->gdm_dev,
+		   "xPON OAM RX: packets=%lld bytes=%lld delivered=%lld dropped=%lld no-handler=%lld\n",// txchn=%#010x rxchn=%#010x hwf=%#010x\n",
+		   (long long)atomic64_read(&port->xpon_oam_rx_packets),
+		   (long long)atomic64_read(&port->xpon_oam_rx_bytes),
+		   (long long)atomic64_read(&port->xpon_oam_rx_delivered),
+		   (long long)atomic64_read(&port->xpon_oam_rx_dropped),
+		   (long long)atomic64_read(&port->xpon_oam_rx_no_handler));
 }
 
 int airoha_eth_register_xpon_oam(struct xpon_shim *shim,
@@ -776,7 +776,7 @@ int econet_xpon_get_tx_info(struct xpon_shim *shim, bool vlan_valid,
 
 void airoha_eth_xpon_retire_all(struct xpon_shim *shim)
 {
-	netdev_info(shim->gdm_dev, "Retire all channels\n");
+	netdev_dbg(shim->gdm_dev, "Retire all channels\n");
 }
 
 int airoha_eth_xpon_retire_channel(struct xpon_shim *shim,
