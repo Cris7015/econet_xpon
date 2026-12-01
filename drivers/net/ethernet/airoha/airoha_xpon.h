@@ -483,6 +483,12 @@ struct xpon_priv {
 	/* Consecutive TO1 expiries; cleared on O5. */
 	unsigned int		to1_failures;
 
+	/* Track shim->gdm_dev up/down to startup and shutdown xPON */
+	struct mutex		lifecycle_lock;
+	struct notifier_block	gdm_nb;
+	struct work_struct	gdm_state_work;
+	bool			gdm_up;
+	bool			want_up;
 };
 
 

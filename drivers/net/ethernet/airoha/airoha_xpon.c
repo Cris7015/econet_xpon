@@ -2372,7 +2372,7 @@ static const struct ploam_ops gpon_ploam_ops = {
  * Enable / disable
  * -------------------------------------------------------------------- */
 
-static int gpon_enable(struct xpon_priv *priv)
+static int gpon_enable0(struct xpon_priv *priv)
 {
 	u32 fifo_depth, irq_mask, known, pending, unknown, wan_conf;
 	int ret;
@@ -2549,7 +2549,19 @@ err_disable_frontend:
 	return ret;
 }
 
-static void gpon_disable(struct xpon_priv *priv)
+static int gpon_enable(struct xpon_priv *priv)
+{
+	guard(mutex)(&priv->lifecycle_lock);
+
+	priv->want_up = true;
+
+	if (!priv->gdm_up)
+		return 0;
+
+	return gpon_enable0(priv);
+}
+
+static void gpon_disable0(struct xpon_priv *priv)
 {
 	bool mac_enabled = READ_ONCE(priv->mac_enabled);
 	bool phy_active = priv->phy_initialized || priv->phy_powered;
@@ -2580,26 +2592,25 @@ static void gpon_disable(struct xpon_priv *priv)
 			synchronize_irq(priv->irq);
 	}
 
+	/*
+	 * No work can be cancelled synchronously because a number of work
+	 * functions may call back to gpon_disable(). Furthermore, because
+	 * work is sequenced via fsm_wq, a synchronous cancel from any one
+	 * of those work items might force any other one of those work items
+	 * to run though to completion.
+	 */
+
 	atomic_set(&priv->pending_irqs, 0);
-	if (current_work() != &priv->irq_work)
-		cancel_work_sync(&priv->irq_work);
+	cancel_work(&priv->irq_work);
+
 	gpon_ploam_rx_queue_reset(priv);
 
-	if (current_work() == &priv->to1_work.work)
-		cancel_delayed_work(&priv->to1_work);
-	else
-		cancel_delayed_work_sync(&priv->to1_work);
-
-	if (current_work() == &priv->to2_work.work)
-		cancel_delayed_work(&priv->to2_work);
-	else
-		cancel_delayed_work_sync(&priv->to2_work);
+	cancel_delayed_work(&priv->to1_work);
+	cancel_delayed_work(&priv->to2_work);
 
 	timer_delete_sync(&priv->ber_timer);
-	if (current_work() == &priv->phy_link_work.work)
-		cancel_delayed_work(&priv->phy_link_work);
-	else
-		cancel_delayed_work_sync(&priv->phy_link_work);
+	cancel_delayed_work(&priv->phy_link_work);
+
 	WRITE_ONCE(priv->phy_link_known, false);
 	WRITE_ONCE(priv->phy_link_up, false);
 
@@ -2662,6 +2673,18 @@ reset_session:
 	gpon_refresh_netdev_link(priv, true);
 	dev_info(priv->dev, "GPON MAC stopped, state reset to %s\n",
 		 gpon_state_name(ploam_get_state(priv->ploam)));
+}
+
+static void gpon_disable(struct xpon_priv *priv)
+{
+	guard(mutex)(&priv->lifecycle_lock);
+
+	if (!priv->want_up)
+		return;
+
+	priv->want_up = false;
+
+	gpon_disable0(priv);
 }
 
 /* -----------------------------------------------------------------------
@@ -3789,7 +3812,7 @@ static irqreturn_t epon_isr(int irq, void *data)
 
 /* --- Enable / Disable --- */
 
-static int epon_enable(struct xpon_priv *priv)
+static int epon_enable0(struct xpon_priv *priv)
 {
 	int idx, ret;
 	u32 int_en;
@@ -3886,7 +3909,19 @@ err_disable_frontend:
 	return ret;
 }
 
-static void epon_disable(struct xpon_priv *priv)
+static int epon_enable(struct xpon_priv *priv)
+{
+	guard(mutex)(&priv->lifecycle_lock);
+
+	priv->want_up = true;
+
+	if (!priv->gdm_up)
+		return 0;
+
+	return epon_enable0(priv);
+}
+
+static void epon_disable0(struct xpon_priv *priv)
 {
 	int idx, ret;
 
@@ -3936,6 +3971,18 @@ static void epon_disable(struct xpon_priv *priv)
 	airoha_xpon_update_netdev_link(priv, false);
 	dev_info(priv->dev, "EPON MAC stopped: glb_cfg=%#08x\n",
 		 epon_read(priv, EPON_GLB_CFG));
+}
+
+static void epon_disable(struct xpon_priv *priv)
+{
+	guard(mutex)(&priv->lifecycle_lock);
+
+	if (!priv->want_up)
+		return;
+
+	priv->want_up = false;
+
+	epon_disable0(priv);
 }
 
 /* ---------- SFP upstream ops ---------- */
@@ -4027,6 +4074,67 @@ static const struct sfp_upstream_ops epon_sfp_ops = {
 
 /* ---------- GDM2 xPON lifecycle ---------- */
 
+static bool airoha_xpon_is_gpon(struct xpon_priv *priv)
+{
+	return priv->mode == AIROHA_XPON_MODE_GPON;
+}
+
+static void airoha_xpon_gdm_state_work_fn(struct work_struct *work)
+{
+	struct xpon_priv *priv =
+		container_of(work, struct xpon_priv, gdm_state_work);
+	bool up = netif_running(priv->shim->gdm_dev);
+	int ret;
+
+	guard(mutex)(&priv->lifecycle_lock);
+
+	if (up == priv->gdm_up)
+		return;
+
+	priv->gdm_up = up;
+
+	if (!priv->want_up)
+		return;
+
+	if (up) {
+		dev_info(priv->dev, "GDM2 up: starting xPON\n");
+		if (airoha_xpon_is_gpon(priv))
+			ret = gpon_enable0(priv);
+		else
+			ret = epon_enable0(priv);
+
+		if (ret)
+			dev_err(priv->dev,
+				"failed to resume xPON after GDM2 up: %d\n",
+				ret);
+	} else {
+		dev_info(priv->dev, "GDM2 down: suspending xPON\n");
+		if (airoha_xpon_is_gpon(priv))
+			gpon_disable0(priv);
+		else
+			epon_disable0(priv);
+	}
+}
+
+static int airoha_xpon_gdm_notify(struct notifier_block *nb,
+				  unsigned long event, void *ptr)
+{
+	struct xpon_priv *priv = container_of(nb, struct xpon_priv, gdm_nb);
+	struct net_device *dev = netdev_notifier_info_to_dev(ptr);
+
+	if (dev != priv->shim->gdm_dev)
+		return NOTIFY_DONE;
+
+	switch (event) {
+	case NETDEV_DOWN:
+	case NETDEV_UP:
+		schedule_work(&priv->gdm_state_work);
+		break;
+	}
+
+	return NOTIFY_DONE;
+}
+
 static int epon_link_start(void *data)
 {
 	struct xpon_priv *priv = data;
@@ -4074,11 +4182,6 @@ static const struct airoha_xpon_link_ops epon_link_ops = {
 	.stop = epon_link_stop,
 	.mac_irq = epon_mac_irq,
 };
-
-static bool airoha_xpon_is_gpon(struct xpon_priv *priv)
-{
-	return priv->mode == AIROHA_XPON_MODE_GPON;
-}
 
 static const struct sfp_upstream_ops *
 airoha_xpon_get_sfp_ops(struct xpon_priv *priv)
@@ -4351,6 +4454,8 @@ static int airoha_xpon_probe(struct platform_device *pdev)
 	INIT_DELAYED_WORK(&priv->phy_link_work,
 			  airoha_xpon_phy_link_work_fn);
 
+	mutex_init(&priv->lifecycle_lock);
+
 	dev_info(dev, "xPON initial mode: %s\n",
 		 airoha_xpon_mode_name(priv->mode));
 
@@ -4541,6 +4646,16 @@ static int airoha_xpon_probe(struct platform_device *pdev)
 			dev_warn(dev, "failed to add the BIP sysfs group: %d\n",
 				 ret);
 	}
+
+	INIT_WORK(&priv->gdm_state_work, airoha_xpon_gdm_state_work_fn);
+
+	priv->gdm_nb.notifier_call = airoha_xpon_gdm_notify;
+	ret = register_netdevice_notifier(&priv->gdm_nb);
+	if (ret)
+		goto err_gdm_state_work;
+
+	schedule_work(&priv->gdm_state_work);
+
 	if (airoha_xpon_is_gpon(priv))
 		dev_info(dev,
 			 "GPON probe complete: datapath=%s omci-genl=%u irq=%d dying-gasp-irq=%d mac-reset=%u default_state=%s\n",
@@ -4552,6 +4667,8 @@ static int airoha_xpon_probe(struct platform_device *pdev)
 			 priv->shim->gdm_dev->name, priv->irq);
 	return 0;
 
+err_gdm_state_work:
+	cancel_work_sync(&priv->gdm_state_work);
 err_unregister_xpon:
 	airoha_eth_unregister_xpon(priv->shim, link_ops, priv);
 err_del_upstream:
@@ -4588,6 +4705,9 @@ static void airoha_xpon_remove(struct platform_device *pdev)
 
 	dev_info(priv->dev, "removing xPON mode %s\n",
 		 airoha_xpon_mode_name(priv->mode));
+
+	unregister_netdevice_notifier(&priv->gdm_nb);
+	cancel_work_sync(&priv->gdm_state_work);
 
 	if (airoha_xpon_is_gpon(priv))
 		cancel_delayed_work_sync(&priv->restart_work);
